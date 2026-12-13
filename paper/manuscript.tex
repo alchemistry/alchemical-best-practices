@@ -312,7 +312,7 @@ Instead, this guide aims to answer the following questions:
 Notably, this document---version 2.0 of the original guide---focuses specifically on best practices on ``single'' alchemical free energy calculations where the quantity of interest is a single free energy difference (or difference of differences). A companion guide, \textit{Best Practices for Multiple Alchemical Free Energy Calculations}~\cite{mey_largescale_inprep}, covers the considerations involved in high-throughput or large-scale campaigns, such as automation, perturbation network design, and campaign-level data management and analysis. Readers aiming to scale up to multiple calculations will find many important suggestions and ideas relevant to those problems in that document.
 
 In this guide, some additional background information may be needed depending on the nature of the alchemical project. For example, if binding poses are not known, docking calculations or co-folding models can be used to generate an initial small molecule binding pose to start alchemical simulations~\cite{scheen2025leveraging, thaler2026boltz, coskun_2023, beuming_2022}. This will require some basic familiarity with how to perform docking or use generative models to generate reasonable simulation starting points~\cite{grinter2014challenges}. 
-As some of the theoretical background can be daunting to beginners, we do, however, provide a guide to the essential theory behind alchemical free energy calculations in Sec.~\ref{sec:theory}, with more in-depth derivations in Sec.~\ref{sec:derivations}.
+As some of the theoretical background can be daunting to beginners, we do, however, provide a guide to the essential theory behind alchemical free energy calculations in Sec.~\ref{sec:theory}.
 
 In the remainder of this paper, we will cover topics that are key to the preparation of the simulation (Sec.~\ref{sec:prerequisites}), the choice and use of correct simulation protocols (Sec.~\ref{sec:simulation_protocol_choice}), and finally the best practices that should be used in the analysis of alchemical calculations (Sec.~\ref{sec:data_analysis}). 
 We will give particular focus to aspects of the molecular simulations which are unique to alchemical calculations---in particular, the calculation of transfer free energies (hydration free energies, partition coefficients, etc.) and binding free energies (absolute and relative). 
@@ -394,165 +394,27 @@ $\zeta$ --- external coordinates of the solute
 %%%%%%%%%%%%%%%%%%%%
 \section{Free energy differences are defined using thermodynamics and statistical mechanics}
 %\section{Statistical mechanics theory of solvation, solvent partitioning, and binding}
-\label{sec:theory}
+\label{sec:theory-intro}
 
-In this section, we introduce the necessary thermodynamic and statistical mechanics theory of dilute solutions to define the quantities we are trying to calculate using alchemical methods, specifically, solvation, solvent partitioning equilibria and noncovalent molecular binding. The emphasis here is placed on bridging theoretical foundations and intuition. We cover these derivations in more detail in Sec.~\ref{sec:derivations}, as there are important subtleties in the definitions that require very careful analysis.  This section is intended as an overview, and will involve a little bit of handwaving.
+{
+\color{blue}
 
-\subsection{The chemical potential}
-\label{sec:chemical_potential}
-Since chemical equilibria are governed by the chemical potentials of the species involved, we begin by considering a statistical mechanics expression for the chemical potential of a solute in a solvent. We will then combine chemical potentials to develop equations for each of the processes.
-
-The chemical potential of a solute $u$ in an ideally diluted solution in a solvent $v$ can be written as~\cite{guggenheim1952mixtures504,gilson1997statisticalthermodynamic,gilson2007calculation}
+One of the objective of alchemical free energy calculations is to estimate standard molar reaction free energies or, equivalently, their equilibrium reaction constants. As we learn in undergraduate physical chemistry, chemical equilibria are governed by the chemical potentials of the species involved. For example, the standard binding free energy for the binding process between two species $A(aq)$ and $B(aq)$ in water solution to form the complex $AB(aq)$
 \begin{equation}
-  \mu_u = -k_B T \ln \frac{q'_u}{C_u \Lambda_u^3}
-  \label{eq:chemical-potential-definition}
-\end{equation}
-where $k_B$ is Boltzmann's constant, $T$ is the absolute temperature, $C_u = N_u/V$ is the number concentration of the solute, $\Lambda_u = h/\sqrt{2 \pi M_u k_B T}$ is the thermal de Broglie wavelength of the solute, where $h$ is Planck's constant and $M_u$ is the solute's total mass. 
-An ideally dilute solution is a potentially non-physically realizable solution in which solute molecules interact only with the solvent, and solute-solute interactions are negligible~\cite{levine2009physicalchemistrybook6ed}.
-
-The quantity $q'_u$ in Eq.~\ref{eq:chemical-potential-definition} is the molecular partition function of the solute at rest in the solvent
-\begin{equation}
-  q'_u = \frac{\Lambda_u^3}{\prod_i \lambda_i^3} 8 \pi^2 z_u
-  \label{eq:intra-qpu-def}
-\end{equation}
-where $\beta = (k_B T)^{-1}$, $\lambda_i$ is the thermal De Broglie wavelength of the $i$-th atom of the solute (not the alchemical parameter as used elsewhere in this document), and $z_u$ is the intramolecular configurational partition function of the solute. See a more complete definition of $z_u$ in Sec.~\ref{sec:derivations}.
-
-Eq.~\ref{eq:chemical-potential-definition} is derived using \textit{classical} statistical mechanics theory~\cite{hill1986statthermo}. Classical mechanics is considered an excellent approximation for the room temperature, aqueous processes studied here, which involve only changes in intermolecular interactions. A quantum-mechanical treatment is necessary for processes not covered here, such as covalent binding, or protonation/deprotonation that involve breaking and forming chemical bonds. At a classical level, equilibrium thermodynamic properties, such as gas solubilities and binding constants, do not depend on atomic masses. Hence, while they are included in Eqs.~\ref{eq:chemical-potential-definition} and~\ref{eq:intra-qpu-def} for completeness, the thermal De Broglie wavelength terms coming from the partition functions of the momenta cancel in the resulting expressions below, and we need not consider them.
-
-The standard chemical potential of a solute in an ideally dilute solution is obtained from Eq.~\ref{eq:chemical-potential-definition} by setting the concentration to the standard concentration $C^\circ$, generally $1$ mol/L equivalent to $1/1661$ particles/\AA$^{3}$, 
-\begin{equation}
-  \mu_u^\circ = -k_B T \ln \frac{q'_u}{C^\circ \Lambda_u^3} \, .
-  \label{eq:chemical-potential-standard}
-\end{equation}
-The standard state of a solution is defined as an ideally dilute solution at concentration $C^\circ$~\cite{levine2009physicalchemistrybook6ed}. 
-
-Next, we outline the application of the chemical potential statistical mechanics formalism to describe key biophysical processes: solvation, solvent partitioning, and noncovalent molecular binding.
-
-%In general, translating statistical-mechanics identities into computable quantities via molecular simulations involves expressing ratios of partition functions in terms of ensemble averages. In the present context, the quantity being averaged often turns out to be the exponential of a perturbation energy function (the \textit{Zwanzig relationship}~\cite{zwanzig1954hightemperature}), which is efficiently evaluated using the stratification algorithms and free energy estimators discussed in Sections \ref{subsec:formulations-abfe-rbfe}, \ref{subsec:numerical-implementations},  and \ref{subsec:estimators} rather than directly. In this section, we assume that an implementation is well-formed when expressed as a combination of exponential averages, assuming they can be evaluated in practice.
-
-\subsection{Solvation free energy}\label{sec:theory-solvation}
-
-The standard molar Gibbs free energy of the solvation of a gas species $A$ in a solvent $v$, pictured in Fig.~\ref{fig:fig_what_is_alchemy}3.2, is
-\begin{equation}
-A(\mathrm{g})  \leftrightharpoons A(v)
+  A(aq) + B(aq)  \leftrightharpoons AB(aq)
+  \label{eq:binding-reaction-example}
 \end{equation}
 is
 \begin{equation}
-  \Delta G^\circ_{\mathrm{slv}} = \mu^\circ_{A(v)}  - \mu^\circ_{A(g)} = -k_B T \ln \frac{P^\circ}{C^\circ k_B T} - k_B T \ln \frac{z_{A(v)}}{z_{A(\mathrm{g})}}
-  \label{eq:DG0-solvation-def}
+  \Delta G^\circ_{b} = \mu^\circ_{AB(aq)}  - \mu^\circ_{A(aq)} - \mu^\circ_{B(aq)} = -k_B T \ln K_b 
+  \label{eq:DG0-binding-example}
 \end{equation}
-where we use Eq.~\ref{eq:chemical-potential-standard} for the solution, Eq.~\ref{eq:chemical-potential-definition} for the gas (assumed ideal) at the standard gas concentration $C = P^\circ/k_B T$ where $P^\circ = 1$ bar is the standard pressure, and Eq.~\ref{eq:intra-qpu-def}, noting that all momentum terms cancel. The first term in Eq.~\ref{eq:DG0-solvation-def} is an ideal term $\Delta G^\circ_{\mathrm{slv,ideal}}$ that accounts for the difference of standard states for solution and gases. The second term is the excess solvation free energy $\Delta G_{\mathrm{slv, exc.}}$ that can be evaluated by numerical alchemical calculations as described in this guide. Hence Eq.~\ref{eq:chemical-potential-standard} can be used to compare calculated and experimental standard free energies of solvation~\cite{thompson2004new}.
+where $K_b$ is the equilibrium constant, and we indicate with the symbol $\mu^\circ$ the chemical potential of each species at the standard concentration of, typically, one molar. Similar expressions apply to other processes, such as the solvation of a species from the gas phase and its partitioning between two solvents. 
 
-However, equilibrium experimental gas solvation data are most often reported in terms of Henry's constants $k_H$. Setting $\Delta G_{\mathrm{slv}} = 0$ when the gas partial pressure and the solute's concentrations are equal to their equilibrium values $P_A$ and $C_A$, respectively, we obtain
-\begin{equation}
-  P_A = k_H C_A
-  \label{eq:Henrys-law}
-\end{equation}
-where
-\begin{equation}
-  k_H = k_B T \frac{z_{A(\mathrm{g})}}{z_{A(v)}} \, .
-  \label{eq:Henrys-constant}
-\end{equation}
-The relation above is used to connect alchemical calculations to Henry's constant values, generally after converting them to the excess free energy scale~\cite{cabani1981group,nicholls2008predicting,mobley2014freesolv}
-\begin{equation}
-\Delta G_{\mathrm{slv, exc.}} = - k_B T \ln \frac{z_{A(v)}}{z_{A(\mathrm{g})}} = k_B T \ln \frac{k_H}{k_B T} \, .
-\label{eq:DG-solvation-excess}
-\end{equation}
-Eq.~\ref{eq:DG-solvation-excess}, which involves only intramolecular partition functions (as described above),  states that the excess free energy of solvation corresponds to the process of moving the solute from a fixed position and orientation in the gas to a fixed position and orientation in the solvent. However, because in a bulk solvent, the solvent is the same in all translational and rotational directions, this is the same as the free energy of a freely tumbling and moving ligand. This is sometimes referred to as the solvation free energy in the Ben-Naim standard state~\cite{bennaim1984solvation}.  We have now expressed the thermodynamic process in terms of ratios of partition functions.
+As discussed below, alchemical models are based on statistical mechanics expressions for the chemical potentials and their differences in terms of ratios of partition functions. We cover the statistical mechanics theory and the derivations of alchemical free energy expressions in more detail in Sec.~\ref{sec:theory}, as there are important subtleties in the definitions that require very careful analysis.  This section is intended as an overview, and will involve a little bit of handwaving.
 
-\subsection{Free energy of solvent partitioning}\label{sec:theory-partitioning}
+}
 
-The standard molar Gibbs free energy of transfer of a solute species $A$ from a  solvent $s$ to a solvent $v$, pictured in Fig.~\ref{fig:fig_what_is_alchemy}3.3, is:
-\begin{equation}
-A(s)  \leftrightharpoons A(v)
-\end{equation}
-is
-\begin{equation}
-  \Delta G^\circ_{\mathrm{part}} = -k_B T \ln P_{sv} = \mu^\circ_{A(v)}  - \mu^\circ_{A(s)} = -k_B T \ln \frac{z_{A(v)}}{z_{A(s)}}
-  \label{eq:DG0-partitioning-def}
-\end{equation}
-where $P_{sv} = C_{A(v)}/C_{A(s)}$ is the partition coefficient of $A$ for the two solvents~\cite{rustenburg2016measuring}. Eq.~\ref{eq:DG0-partitioning-def} 
-immediately identifies the partition coefficient with the ratio of intramolecular configurational partition functions of solute $A$ in the two solvents:
-\begin{equation}
-  P_{sv} = \frac{z_{A(v)}}{z_{A(s)}} \, .
-  \label{eq:partition-coefficient}
-\end{equation}
-This relation connects calculated ratios of partition functions to experimental partition coefficients. Similarly to Eq.~\ref{eq:DG-solvation-excess}, Eq.~\ref{eq:partition-coefficient} corresponds to the process of transferring the solute from a fixed position and orientation in one solvent to a fixed position and orientation in the other. Again, because in a bulk solvent, the solvent is the same in all translational and rotational directions, this is the same as the free energy of transfer of a freely tumbling and moving ligand.
-
-\subsection{Non-covalent molecular binding}
-\label{sec:non-covalent-molecular-binding}
-
-The standard Gibbs free energy of binding between a receptor $R$ and a ligand $L$ to form a complex $RL$ in a solvent $v$
-\begin{equation}
-  R(v) + L(v)  \leftrightharpoons RL(v)
-  \label{eq:binding-reaction}
-\end{equation}
-is
-\begin{equation}
-  \Delta G^\circ_{b} = \mu^\circ_{RL(v)}  - \mu^\circ_{R(v)} - \mu^\circ_{L(v)} = -k_B T \ln K_b 
-  \label{eq:DG0-binding-def}
-\end{equation}
-where~\cite{gilson1997statisticalthermodynamic,gilson2007calculation}
-\begin{equation}
-  K_b = \frac{C^\circ}{8 \pi^2} \frac{z_{RL(v)}}{z_{R(v)} z_{L(v)}}
-  \label{eq:DG0-binding-constant-def}
-\end{equation}
-is the statistical mechanics expression for the binding constant. Eq.~\ref{eq:DG0-binding-constant-def} follows from the application of  Eq.~\ref{eq:chemical-potential-standard} for each of the three species and noting that the contributions of the momenta cancel. As discussed below, various alchemical protocols exist to evaluate the ratios of partition functions in Eq.~\ref{eq:DG0-binding-constant-def}, thereby connecting the theory to observed binding affinities.
-
-Eq.~\ref{eq:DG0-binding-constant-def} includes the intramolecular configurational partition functions $z_{R(v)}$ and $z_{L(v)}$ for the receptor $R$ and ligand $L$, which are defined in the same way as a ligand alone in solvent. Very importantly, however, the intramolecular configurational partition function $z_{RL(v)}$ has an integration over only a chosen range of configurations in which receptor and ligand are considered ``bound''.
-
-To this end, Gilson et al.~\cite{gilson1997statisticalthermodynamic} introduced an indicator function $I(\zeta)$ equal to one when the six degrees of freedom of the complex that define the position (three degrees of translation) and orientation (three degrees of rotation) of the ligand relative to the receptor, the six of which are collectively denoted as $\zeta$, are within the specified range of the bound state and equal to zero otherwise, so that only the user-defined ``bound'' states count in the partition function for $z_{RL(v)}$.  The value of the binding free energy therefore depends on the chosen structural definition of the bound complex.
-
-The definition of the bound macrostate of the complex is thus \textit{essential} to defining ligand binding.  Unlike bond lengths, bond angles, and dihedral angles, the three degrees of freedom of the complex that correspond to the position of the ligand relative to the receptor are unbounded. Unless we define specific limits to these variables, the bound state of the complex cannot be distinguished from the unbound state, and the free energy difference between the two states will be undefined.  In fact, this approximation may be slightly too simple, as there may be cases where only some configurations of a highly flexible ligand actually have experimental effect, so the indicator function $I$ may need to include configurations of the ligand or even protein as well. 
-
-The definition of macrostates that are defined by specific choices of the microstates is required in many areas of computational chemistry and biophysics, for example, when specifying the range of backbone angles to measure the relative populations of $\alpha$-helical and $\beta$-strand conformations of peptides, or even whether a protein is folded or not.  What these microstates have in common is that they are different functionally. Only certain configurations have biological or experimental effects, and thus when we analyze any sort of simulation, we should try to figure out what simulation variables correspond to the experimentally configurations that have the measured effect. 
-
-This interpretation of experimental reporters of binding is a complex issue in itself.  For example, an experimental method that identifies any energetic interaction between a protein and a ligand (such as isothermal titration calorimetry) will indicate a different bound state than one that only detects a ligand that is positioned in a specific location on the protein (such as changes in polarization upon displacement of a probe ligand). The relationship between the predictions of this theory and experimental reporters (thermochemical, spectroscopic, inhibition kinetics, and others) of complex formation has been discussed~\cite{gilson1997statisticalthermodynamic,mihailescu2004theory,gallicchio2011recent,simonson2016physical,gallicchio2021comppeptsci}. All the different definitions of the bound state yield nearly equivalent values for the free energy when binding is strong and specific, and the definition of the bound complex encompasses the major bound poses while excluding obvious unbound configurations. Weaker, less specific interactions, as discussed in Sec.~\ref{sec:weak-binders} require somewhat more work to define.  In some cases, it is valuable to consider specific definitions of the complex, for example, by restricting the ligand's orientation to pinpoint the relative contributions of different binding poses.
-
-%MRS: pick up here.
-Eq.~\ref{eq:DG0-binding-constant-def} is the basis of a variety of alchemical computational implementations that have been developed to study molecular binding by alchemical means. Some of the key implementations, specifically double decoupling and alchemical transfer, are discussed in Sec.~\ref{subsec:formulations-abfe-rbfe}. Generally, to formulate the statistical mechanics expression of the binding constant Eq.~\ref{eq:DG0-binding-constant-def} as an ensemble average, we first need to ensure that the configurational integrals in the numerator and denominator are over the same set of degrees of freedom. Note that the intramolecular configurational partition function of the complex, $z_{RL(v)}$, includes six more degrees of freedom---the position and orientation of the ligand relative to the receptor collectively described by the variable $\zeta$---than the product of the intramolecular partition functions, $z_{R(v)} z_{L(v)}$, of the separated receptor and ligand.
-
-
-We can interpret Eq.~\ref{eq:DG0-binding-constant-def} as: 
-\begin{eqnarray}
-  \Delta G^\circ_b &=&  - k_B T \ln K_b = - k_B T \ln C^\circ V_{\rm site} - k_B T \ln \frac{z_{RL(v)}}{z_{R(v)} z_{L(v)}} \\
-{\rm \ }  &=& \Delta G^\circ_{b,{\rm ideal}} + \Delta G_{b,{\rm exc.}} \label{eq:DG0-def-Vsite}
-\end{eqnarray}
-The term $\Delta G^\circ_{b,{\rm ideal}} = - k_B T \ln C^\circ V_{\rm site}$ in Eq.~\ref{eq:DG0-def-Vsite} is interpreted as the \emph{ideal} component of the standard binding free energy, the binding free energy that would be observed in the absence of molecular interactions. Conversely, the term $\Delta G_{b,{\rm exc.}}$ is the \emph{excess} component that depends on the specific molecular composition of the system and on the corresponding interactions. The excess component is the target of the alchemical molecular simulations discussed here, in contrast to the ideal term that is generally evaluated analytically~\cite{boresch2003absolute}.
-
-\subsection{Simulating binding events is computationally expensive}
-
-The appeal of alchemical approaches to study binding can be best appreciated by considering the simple alternative, which is evaluating the binding constant directly from the law of mass action definition
-\begin{equation}\label{eq:law-mass-action}
- K_b = C^{\circ}\frac{[RL]}{[L][R]},
-\end{equation}
-where $[RL]$, $[L]$, and $[R]$ are the equilibrium concentrations of complex, ligand, and receptor. One could do this by, for example, monitoring the relative population $P(RL)/P(R+L)$ of bound and unbound configurations in molecular dynamics simulations~\cite{jong2011determining,pan2017quantitative}. Once we have defined the bound state by defining our indicator
-function $I$, then at each time point in the simulation, our ligand is
-either in or out, and we can calculate the ratio of concentrations.
-
-While simulating explicit binding events has been used to estimate binding constants~\cite{jong2011determining,pan2017quantitative} or to get insights into the binding pathways and kinetics of receptor-ligand systems~\cite{teo2016adaptive,votapka2017seekr,doerr2014onthefly,plattner2015protein,dixon2018predicting}, the computational cost of these calculations is usually dominated by the rate of dissociation, which can be on the microsecond timescale even for millimolar binders~\cite{pan2017quantitative} and reaches the microsecond to second timescale for a typical drug~\cite{basavapathruni2012conformational,hyre2006cooperative}.
-Depending on system size and simulation settings, common molecular dynamics software packages can reach a few hundreds of ns/day using currently available high-end GPUs~\cite{eastman2017openmm,kutzner2019more}, making these type of calculations unappealing and irrelevant on a pharmaceutical drug discovery timescale.
-
-Equivalently, one could calculate $K_b = \frac{k_{on}}{k_{off}}$. Similarly, because of the long time-scale of transition events and the need to observe many events to extract probabilities, it would be very difficult to estimate solvation free energies and solvent partition coefficients by simulating explicitly the motion of solutes in and out of solutions.
-
-There are also alternatives to alchemical calculations which compute the free energy of binding by building potential of mean force profiles along a reaction coordinate~\cite{woo2005calculation,velez-vega2013overcoming,limongelli2013funnel,heinzelmann2017attachpullrelease}, but these methods require prior knowledge of a high-probability binding pathway, which is not easily available, especially in the prospective scenarios typical of the drug development process.
-
-\subsection{Absolute versus relative binding free energies}
-
-%MRS: potentially some more information could be added here. 
-The free energy derived above in Eq.~\ref{eq:DG0-binding-constant-def} is termed an ``absolute'' free energy.  It is still a free energy difference, as it is the difference between the ligand being in the same box of solvent as the protein, and the ligand and receptor each being in their own solvent box.
-
-However, often what we really need to know is not the free energy of binding, but how much better one ligand is binding than another ligand.  This is really all we need to know in lead optimization, where we seek to find a new compound somewhat different from a reference compound, but that binds more tightly.  Relative free energy calculations avoid the need to simulate binding and unbinding events by making use of the fact that the free energy is a state function and exploiting the thermodynamic cycle illustrated in Fig.~\ref{fig:fig_binding_thermodynamic_cycle}.  Fig.~\ref{fig:fig_binding_thermodynamic_cycle} tells us that the difference in free energy of binding between toluene (A) and benzyl alcohol (B) can be computed by running two independent calculations estimating the free energy cost of mutating A into B in the binding pocket ($\Delta G_{bound}$) and in solvent ($\Delta G_{unbound}$), saving us the need to simulate the physical binding process of the two compounds.  A significant amount of the remainder of the paper will specifically look at the different choices that need to be made when electing to calculate either absolute or relative free energies of binding.
-
-\begin{figure}
-    \includegraphics[width=0.95\linewidth]{figures/fig2_therm_cyc/Figure.pdf}
-    \caption{{\bf Thermodynamic cycle for computing the relative free energy of binding ($\Delta \Delta G$) between two related small molecules to a supramolecular host or a rigid receptor.}
-    The relative binding free energy difference between two small molecules, $\Delta \Delta G_{\mathrm{bind}, A \rightarrow B} \equiv \Delta G_{\mathrm{bind}, B} - \Delta G_{\mathrm{bind}, A}$---here benzyl alcohol (top) to toluene (bottom)---can be computed as a difference between two alchemical transformations, $\Delta G_\mathrm{bound} - \Delta G_\mathrm{solvated}$, where $\Delta G_\mathrm{bound}$ represents the free energy change of transforming $A \rightarrow B$ in complex, i.e. bound to a host molecule, and $\Delta G_\mathrm{unbound}$ the free energy change of transforming $A \rightarrow B$ in solvent, typically water.}
-    \label{fig:fig_binding_thermodynamic_cycle}
-\end{figure}
-
-%MRS: This is what people say,  but  do we have some good citations here? What other factors are there? This is a huge question that we really should advise people on if we feel it is the case.
-The general consensus is that relative binding free energies are more accurate ways to calculate, most likely because of various types of cancellation of errors. Absolute free energies involve larger perturbations in the system, as one needs to remove and add more atoms from the system. Additionally, if there are errors in the force fields describing the protein and the ligands, any errors in interactions that are conserved between the two ligands will tend to cancel out in the results.
 
 \subsection{How does one use alchemical transformations to calculate free energy differences?}
 \label{subsec:numerical-implementations}
@@ -968,6 +830,250 @@ If the binding site location is uncertain but the structure of the receptor is w
 
 If the putative binding sites are not apparent, for instance due to significant induced-fit effects, it may be challenging to obtain meaningful free energies of binding. One may have to account for the free energy cost of forming a binding site in the target receptor which may not be feasible on alchemical simulation timescales.
 
+
+
+{
+\color{blue}
+
+
+\section{Statistical mechanics theory of alchemical transformations} 
+\label{sec:theory}
+
+In this section, we introduce the necessary thermodynamic and statistical mechanics theory of dilute solutions to define the quantities we calculate using alchemical methods. We derive free energy expressions that form the basis of alchemical computational protocols for modeling noncovalent molecular binding, solvation, and solvent partitioning equilibria. The emphasis is placed on bridging theoretical foundations and intuition. Since chemical equilibria are governed by the chemical potentials of the species involved, we begin by considering a statistical mechanics expression for the chemical potential of a solute in a solvent. We then use this expression to derive models for each of the processes.
+
+\subsection{The chemical potential}
+\label{sec:chemical_potential}
+
+The chemical potential of a solute $u$ in an ideally diluted solution in a solvent $v$ can be written as~\cite{guggenheim1952mixtures504,gilson1997statisticalthermodynamic,gilson2007calculation}
+\begin{equation}
+  \mu_u = -k_B T \ln \frac{q'_u}{C_u \Lambda_u^3}
+  \label{eq:chemical-potential-definition}
+\end{equation}
+where $k_B$ is Boltzmann's constant, $T$ is the absolute temperature, $C_u = N_u/V$ is the number concentration of the solute, $\Lambda_u = h/\sqrt{2 \pi M_u k_B T}$ is the thermal de Broglie wavelength of the solute, where $h$ is Planck's constant and $M_u$ is the solute's total mass. 
+An ideally dilute solution is a potentially non-physically realizable solution in which solute molecules interact only with the solvent, and solute-solute interactions are negligible~\cite{levine2009physicalchemistrybook6ed}.
+
+The quantity $q'_u$ in Eq.~\ref{eq:chemical-potential-definition} is the molecular partition function of the solute at rest in the solvent
+\begin{equation}
+  q'_u = \frac{\Lambda_u^3}{\prod_i \lambda_i^3} 8 \pi^2 z_u
+  \label{eq:intra-qpu-def}
+\end{equation}
+where $\beta = (k_B T)^{-1}$, $\lambda_i$ is the thermal De Broglie wavelength of the $i$-th atom of the solute (not the alchemical parameter as used elsewhere in this document), and $z_u$ is the intramolecular configurational partition function of the solute.
+\begin{equation}
+  z_u = \int dx_u e^{-\beta \Psi_v(x_u)}
+  \label{eq:intra-zu-def}
+\end{equation}
+where $x_u$ represents the collection of internal degrees of freedom of the solute (bond lengths, bond angles, and dihedral angles) with the corresponding volume element $dx_u$ assumed to include the appropriate Jacobian factors. The function $\Psi_v(x_u)$ in Eq.~\ref{eq:intra-zu-def} is the solvent-averaged potential of mean force of the solute in conformation $x_u$ in solvent $v$~\cite{rouxandsimonson1999solventmodels} 
+\begin{equation}
+  e^{-\beta \Psi_v(x_u)} = \frac{1}{Z_{N_v}} \int d\vec{r}_v e^{-\beta U(x_u, \vec{r}_v)}
+  \label{eq:solvent-pmf-def}
+\end{equation}
+where $\vec{r}_v$ represents the collection of Cartesian coordinates of the atoms of $N_v$ solvent molecules, $U(x_u, \vec{r}_v)$ is the potential energy of the solvent with one solute molecule in conformation $x_u$ placed in an arbitrary position in a volume $V$. When the potential energy function of the solution is separable into an intramolecular potential energy of the solute $U(x_u)$ and a solute-solvent non-bonded interaction energy, the potential of mean force can be written as the sum $\Psi_v(x_u) = U(x_u) + W_v(x_u)$ where $W_u(x_u)$ is the solvent potential of mean force, the solvation free energy of the solute fixed in configuration $x_u$~\cite{gilson2007calculation}. However, the potential of mean force definition Eq.~\ref{eq:solvent-pmf-def} is valid in general. Finally, $Z_{N_v}$ is the configurational partition function of the pure solvent
+\begin{equation}
+  Z_{N_v} = \int d\vec{r}_v e^{-\beta U(\vec{r}_v)} \, .
+  \label{eq:Z-pure-solvent}
+\end{equation}
+
+Eq.~\ref{eq:chemical-potential-definition} is derived using \textit{classical} statistical mechanics theory~\cite{hill1986statthermo}. Classical mechanics is considered an excellent approximation for the room temperature, aqueous processes studied here, which involve only changes in intermolecular interactions. A quantum-mechanical treatment is necessary for processes not covered here, such as covalent binding, or protonation/deprotonation that involve breaking and forming chemical bonds. At a classical level, equilibrium thermodynamic properties, such as gas solubilities and binding constants, do not depend on atomic masses. Hence, while they are included in Eqs.~\ref{eq:chemical-potential-definition} and~\ref{eq:intra-qpu-def} for completeness, the thermal De Broglie wavelength terms coming from the partition functions of the momenta cancel in the resulting expressions below, and we need not consider them.
+
+Eq.~\ref{eq:chemical-potential-definition} is derived by writing the classical canonical configurational partition function $Z(N_u = 1, N_v)$ of one solute molecule in a solvent of $N_v$ molecules in a volume $V$ and multiplying and dividing it by configurational partition function of the pure solvent [Eq.~\ref{eq:Z-pure-solvent}], and then separating out the integration over the external degrees of freedom of the solute (translations and rotations) giving an $8 \pi^2 V$ term to yield $Z(N_u = 1, N_v) = Z_{N_v} 8 \pi^2 V z_u$ where $z_u$ is defined by Eqs.~\ref{eq:intra-zu-def} and (\ref{eq:solvent-pmf-def}). The canonical configurational partition function of $N_u$ independent solute molecules in a solvent is then obtained by considering the product of the solute terms $Z(N_u, N_v) = Z_{N_v} (8 \pi^2 V z_u)^{N_u}/N_u!$,~\cite{guggenheim1952mixtures504,simonson2016physical} where the factorial term accounts for indistinguishability. Finally, the canonical partition function $Q(N_u, N_v)$ of the solution is obtained by including the appropriate terms coming from the momenta and differentiating the resulting Helmholtz free energy $A(N_u, N_v) = -k_B T \ln Q(N_u, Nv)$ with respect to $N_u$ to obtain Eq.~\ref{eq:chemical-potential-definition}.
+
+The form Eq.~\ref{eq:chemical-potential-definition} for the solute chemical potential using the potential of mean force description is useful, as we will see, because it separates the solute's translational motion, which leads to the concentration dependence, from the intramolecular contributions. The potential of mean force description does not introduce approximations. With the exception of the use of classical statistical mechanics and the assumption  that solute-solute interactions are negligible, Eq.~\ref{eq:chemical-potential-definition} is rigorous. Due to rotation-vibration couplings, the separation of the solute's overall rotational motion leading to the $8 \pi^2$ term in Eq.~\ref{eq:intra-qpu-def} is not exact. While it is not a strict theoretical requirement, the separation of rotational degrees of freedom is adopted here because it is considered an excellent approximation at room temperature and a useful simplification.
+
+We derived Eq.~\ref{eq:chemical-potential-definition} using the canonical (constant volume) partition function of the solution. Since the chemical potential can be equivalently obtained from the constant-volume differentiation of the Helmholtz free energy or the constant-pressure differentiation of the Gibbs free energy, Eq.~\ref{eq:chemical-potential-definition} is correct. However, the volume dependence of the chemical potential has to be considered when modeling the Gibbs free energy change for constant-pressure processes where the system's volume changes significantly~\cite{gilson1997statisticalthermodynamic}. Terms arising from volume variations at constant pressure are generally considered small for solvation, solvent partitioning, and molecular binding processes at atmospheric pressure and are often ignored in alchemical calculations.  This is because when a single molecule is removed, errors scale with the fractional change in the system size.  When one particle in 1000 disappears, this will be negligible with respect to other sources of error. Hence, we will use Eq.~\ref{eq:chemical-potential-definition} to derive expressions for $\Delta G$'s.
+
+The standard chemical potential of a solute in an ideally dilute solution is obtained from Eq.~\ref{eq:chemical-potential-definition} by setting the concentration to the standard concentration $C^\circ$, generally $1$ mol/L equivalent to $1/1661$ particles/\AA$^{3}$, 
+\begin{equation}
+  \mu_u^\circ = -k_B T \ln \frac{q'_u}{C^\circ \Lambda_u^3} \, .
+  \label{eq:chemical-potential-standard}
+\end{equation}
+The standard state of a solution is defined as an ideally dilute solution at concentration $C^\circ$~\cite{levine2009physicalchemistrybook6ed}. 
+
+Next, we outline the application of the chemical potential statistical mechanics formalism to describe key biophysical processes: solvation, solvent partitioning, and noncovalent molecular binding.
+
+In general, translating statistical-mechanics identities into computable quantities via molecular simulations involves expressing ratios of partition functions in terms of ensemble averages. In the present context, the quantity being averaged often turns out to be the exponential of a perturbation energy function (the \textit{Zwanzig relationship}~\cite{zwanzig1954hightemperature}), which is efficiently evaluated using the stratification algorithms and free energy estimators discussed in Sections \ref{subsec:formulations-abfe-rbfe}, \ref{subsec:numerical-implementations},  and \ref{subsec:estimators} rather than directly. In this section, we assume that an implementation is well-formed when expressed as a combination of exponential averages, assuming they can be evaluated in practice.  We use the solvent potential of mean force formalism to simplify the notation when possible. The solvent degrees of freedom can be restored in the resulting expressions using Eq.~\ref{eq:solvent-pmf-def} when desired. 
+
+\subsection{Solvation free energy}\label{sec:theory-solvation}
+
+The standard molar Gibbs free energy of the solvation of a gas species $A$ in a solvent $v$, pictured in Fig.~\ref{fig:fig_what_is_alchemy}{\color{red}(3.2)}, is
+\begin{equation}
+A(\mathrm{g})  \leftrightharpoons A(v)
+\end{equation}
+is
+\begin{equation}
+  \Delta G^\circ_{\mathrm{slv}} = \mu^\circ_{A(v)}  - \mu^\circ_{A(g)} = -k_B T \ln \frac{P^\circ}{C^\circ k_B T} - k_B T \ln \frac{z_{A(v)}}{z_{A(\mathrm{g})}}
+  \label{eq:DG0-solvation-def}
+\end{equation}
+where we use Eq.~\ref{eq:chemical-potential-standard} for the solution, Eq.~\ref{eq:chemical-potential-definition} for the gas (assumed ideal) at the standard gas concentration $C = P^\circ/k_B T$ where $P^\circ = 1$ bar is the standard pressure, and Eq.~\ref{eq:intra-qpu-def}, noting that all momentum terms cancel. The first term in Eq.~\ref{eq:DG0-solvation-def} is an ideal term $\Delta G^\circ_{\mathrm{slv,ideal}}$ that accounts for the difference of standard states for solution and gases. The second term is the excess solvation free energy $\Delta G_{\mathrm{slv, exc.}}$ that can be evaluated by numerical alchemical calculations as described in this guide. Hence Eq.~\ref{eq:chemical-potential-standard} can be used to compare calculated and experimental standard free energies of solvation~\cite{thompson2004new}.
+
+However, equilibrium experimental gas solvation data are most often reported in terms of Henry's constants $k_H$. Setting $\Delta G_{\mathrm{slv}} = 0$ when the gas partial pressure and the solute's concentrations are equal to their equilibrium values $P_A$ and $C_A$, respectively, we obtain
+\begin{equation}
+  P_A = k_H C_A
+  \label{eq:Henrys-law}
+\end{equation}
+where
+\begin{equation}
+  k_H = k_B T \frac{z_{A(\mathrm{g})}}{z_{A(v)}} \, .
+  \label{eq:Henrys-constant}
+\end{equation}
+The relation above is used to connect alchemical calculations to Henry's constant values, generally after converting them to the excess free energy scale~\cite{cabani1981group,nicholls2008predicting,mobley2014freesolv}
+\begin{equation}
+\Delta G_{\mathrm{slv, exc.}} = - k_B T \ln \frac{z_{A(v)}}{z_{A(\mathrm{g})}} = k_B T \ln \frac{k_H}{k_B T} \, .
+\label{eq:DG-solvation-excess}
+\end{equation}
+Eq.~\ref{eq:DG-solvation-excess}, which involves only intramolecular partition functions (as described above),  states that the excess free energy of solvation corresponds to the process of moving the solute from a fixed position and orientation in the gas to a fixed position and orientation in the solvent. However, because in a bulk solvent, the solvent is the same in all translational and rotational directions, this is the same as the free energy of a freely tumbling and moving ligand. This is sometimes referred to as the solvation free energy in the Ben-Naim standard state~\cite{bennaim1984solvation}.  
+
+The next step is to express the ratio of intramolecular configurational partition functions in Eq.~\ref{eq:DG-solvation-excess} in an ensemble average form amenable to calculation by computer simulation. First, the potential of mean force in $z_{A(v)}$ [Eq.~\ref{eq:intra-zu-def}] is replaced with its definition from Eq.~\ref{eq:solvent-pmf-def} to explicitly expose the coordinates of the solvent:
+\begin{equation}
+  \frac{z_{A(v)}}{z_{A(\mathrm{g})}} =
+  \frac{
+    \int dx_A d\vec{r}_v e^{-\beta U(x_A, \vec{r}_v)}
+  }{
+    \int dx_A d\vec{r}_v e^{-\beta [U(\vec{r}_v) + U(x_A)] }
+  }
+\end{equation}
+where the integral $Z_{N_v}$ for the pure solvent from Eq.~\ref{eq:Z-pure-solvent} has been combined in the denominator with the integral $z_{A(\mathrm{g})}$ of the solute in the gas phase to obtain the configurational partition function of an artificial system where the solute is in the solvent but it is decoupled from it (note the absence of coupling terms between the degrees of freedom of the solvent and those of the solute).
+
+Next, we multiply and divide by the integral $\int d\zeta$ of the six external degrees of freedom of the solute (the center of mass position and the orientation angles). These degrees of freedom, together with the internal degrees of freedom $x_A$, allow the recast the integrals in terms of the Cartesian coordinates $\vec{r}_A$ of the $n_A$ solute's atoms which are typically used in computer simulations, without restraining the position and orientation of the solute. Finally, we multiply and divide the integrand in the numerator by the integrand in the denominator to obtain
+\begin{equation}
+  \frac{z_{A(v)}}{z_{A(\mathrm{g})}} =
+  \frac{
+    \int d\vec{r}_A  d\vec{r}_v  e^{-\beta \{ U(\vec{r}_A, \vec{r}_v) -  [ U(\vec{r}_v) + U(\vec{r}_A) ] \}} e^{-\beta [U(\vec{r}_v) + U(  \vec{r}_A  )] } 
+  }{
+    \int d\vec{r}_A d\vec{r}_v e^{-\beta [U(\vec{r}_v) + U( \vec{r}_A  )] } 
+  } = \langle e^{-\beta \Delta U} \rangle_0
+  \label{eq:zratio-solv-average-theory}
+\end{equation}
+where $\langle \ldots \rangle_0$ is an average in the decoupled ensemble and $\Delta U =  U(\vec{r}_A , \vec{r}_v) -  [ U(\vec{r}_v) + U(\vec{r}_A ) ]$ the change in the system's potential energy for coupling the solute to the solvent. Equivalently, we can consider the reciprocal of Eq.~\ref{eq:zratio-solv-average-theory} and express it in terms of an ensemble average $\langle \ldots \rangle_1$ in the coupled ensemble:
+\begin{equation}
+  \frac{z_{A(v)}}{z_{A(\mathrm{g})}} = \frac{1}{\langle e^{\beta \Delta U} \rangle_1}
+\end{equation}
+where $-\Delta U = [ U(\vec{r}_v) + U(\vec{r}_A ) ] - U(\vec{r}_A , \vec{r}_v)$ is a decoupling energy.
+
+Combining Eqs.~\ref{eq:DG-solvation-excess} and (\ref{eq:zratio-solv-average-theory}) yields~\cite{widom1982potential} 
+\begin{equation}
+  \Delta G_{\mathrm{slv, exc.}} = - k_B T \ln \langle e^{-\beta \Delta U} \rangle_0 = k_B T \ln \langle e^{\beta \Delta U} \rangle_1
+  \label{eq:zratio-solv-dgexc}
+\end{equation}
+As discussed earlier, alchemical solvation free energy calculations implement Eq.~\ref{eq:zratio-solv-dgexc}, by means of \emph{coupling} or \emph{decoupling} computational protocols and alchemical intermediate states as discussed in section \ref{subsec:numerical-implementations}.
+
+\subsection{Free energy of solvent partitioning}\label{sec:theory-partitioning}
+
+The standard molar Gibbs free energy of transfer of a solute species $A$ from a  solvent $s$ to a solvent $v$, pictured in Fig.~\ref{fig:fig_what_is_alchemy}3.3, is:
+\begin{equation}
+A(s)  \leftrightharpoons A(v)
+\end{equation}
+is
+\begin{equation}
+  \Delta G^\circ_{\mathrm{part}} = -k_B T \ln P_{sv} = \mu^\circ_{A(v)}  - \mu^\circ_{A(s)} = -k_B T \ln \frac{z_{A(v)}}{z_{A(s)}}
+  \label{eq:DG0-partitioning-def}
+\end{equation}
+where $P_{sv} = C_{A(v)}/C_{A(s)}$ is the partition coefficient of $A$ for the two solvents~\cite{rustenburg2016measuring}. Eq.~\ref{eq:DG0-partitioning-def} 
+immediately identifies the partition coefficient with the ratio of intramolecular configurational partition functions of solute $A$ in the two solvents:
+\begin{equation}
+  P_{sv} = \frac{z_{A(v)}}{z_{A(s)}} \, .
+  \label{eq:partition-coefficient}
+\end{equation}
+This relation connects calculated ratios of partition functions to experimental partition coefficients. Similarly to Eq.~\ref{eq:DG-solvation-excess}, Eq.~\ref{eq:partition-coefficient} corresponds to the process of transferring the solute from a fixed position and orientation in one solvent to a fixed position and orientation in the other. Again, because in a bulk solvent, the solvent is the same in all translational and rotational directions, this is the same as the free energy of transfer of a freely tumbling and moving ligand.
+
+The ratio of partition functions in Eq.~(\ref{eq:partition-coefficient}) can be treated in the same way as Eq.~(\ref{eq:zratio-solv-average-theory}) to express it as the ensemble average in solvent $s$ of the change in potential energy $\Delta U$ for moving the solute to the other solvent $v$. However, in practice it has been more common to evaluate Eq.~(\ref{eq:DG0-partitioning-def}) as the difference of excess solvation free energies in the two solvents separately evaluated using Eq.~(\ref{eq:zratio-solv-dgexc}).~\cite{bosisio2016blinded} Formally, this approach is derived by multiplying and dividing Eq~(\ref{eq:partition-coefficient}) by $z_{A(\mathrm{g})}$ and expressing each terms as an ensemble average in the decoupled ensemble
+\begin{equation}
+  P_{sv} = \frac{z_{A(v)}}{z_{A(\mathrm{g})}}  \frac{z_{A(\mathrm{g})}}{z_{A(s)}} = \frac{\langle e^{-\beta \Delta U_{(v)}} \rangle_0}{\langle e^{-\beta \Delta U_{(s)} } \rangle_0 }
+  \label{eq:partition-coefficient-coupling}
+\end{equation}
+where $\Delta U_{(v)}$ and $\Delta U_{(s)}$ are the solute's coupling energies to solvent $v$ and $s$, respectively. 
+The implementation of Eq.~(\ref{eq:partition-coefficient-coupling}) in terms of decoupling
+\begin{equation}
+P_{sv} = \frac{\langle e^{\beta \Delta U_{(s)}} \rangle_1}{\langle e^{\beta \Delta U_{(v)} } \rangle_1 }
+\label{eq:partition-coefficient-decoupling}
+\end{equation}
+is an example of a \emph{double-decoupling} alchemical computational protocol.~\cite{hermans1986freeenergy,gilson1997statisticalthermodynamic}
+
+
+\subsection{Non-covalent molecular binding}
+\label{sec:non-covalent-molecular-binding}
+
+The standard Gibbs free energy of binding between a receptor $R$ and a ligand $L$ to form a complex $RL$ in a solvent $v$
+\begin{equation}
+  R(v) + L(v)  \leftrightharpoons RL(v)
+  \label{eq:binding-reaction}
+\end{equation}
+is
+\begin{equation}
+  \Delta G^\circ_{b} = \mu^\circ_{RL(v)}  - \mu^\circ_{R(v)} - \mu^\circ_{L(v)} = -k_B T \ln K_b 
+  \label{eq:DG0-binding-def}
+\end{equation}
+where~\cite{gilson1997statisticalthermodynamic,gilson2007calculation}
+\begin{equation}
+  K_b = \frac{C^\circ}{8 \pi^2} \frac{z_{RL(v)}}{z_{R(v)} z_{L(v)}}
+  \label{eq:DG0-binding-constant-def}
+\end{equation}
+is the statistical mechanics expression for the binding constant. Eq.~\ref{eq:DG0-binding-constant-def} follows from the application of  Eq.~\ref{eq:chemical-potential-standard} for each of the three species and noting that the contributions of the momenta cancel. As discussed below, various alchemical protocols exist to evaluate the ratios of partition functions in Eq.~\ref{eq:DG0-binding-constant-def}, thereby connecting the theory to observed binding affinities.
+
+Eq.~\ref{eq:DG0-binding-constant-def} includes the intramolecular configurational partition functions $z_{R(v)}$ and $z_{L(v)}$ for the receptor $R$ and ligand $L$, which are defined in the same way as a ligand alone in solvent (see Eq.~\ref{eq:intra-zu-def}). The intramolecular configurational partition function $z_{RL(v)}$ of the complex is similar, but the integration is limited to a chosen range of configurations in which receptor and ligand are considered ``bound''.  To this end, Gilson et al.~\cite{gilson1997statisticalthermodynamic} introduced an indicator function $I(\zeta)$ equal to one when the six degrees of freedom of the complex that define the position (three degrees of translation) and orientation (three degrees of rotation) of the ligand relative to the receptor, the six of which are collectively denoted as $\zeta$, are within the specified range of the bound state and equal to zero otherwise, so that only the user-defined ``bound'' states count in the partition function for $z_{RL(v)}$:
+\begin{equation}
+  z_{RL(v)} = \int dx_R dx_L d\zeta I(\zeta) e^{-\beta \Psi_v(x_R, x_L, \zeta)} \, .
+  \label{eq:intra-zRL-def}
+\end{equation}
+In applications, the indicator function may also be used to limit intramolecular degrees of freedom of the ligand or protein as may be the case with flexible ligands or binding sites. However, we omit this extension of the theory in this account.
+
+The value of the binding free energy therefore depends on the chosen structural definition of the bound complex. 
+The definition of the bound macrostate of the complex is thus \textit{essential} to defining ligand binding.  Unlike bond lengths, bond angles, and dihedral angles, the three degrees of freedom of the complex that correspond to the position of the ligand relative to the receptor are unbounded. Unless we define specific limits to these variables, the bound state of the complex cannot be distinguished from the unbound state, and the free energy difference between the two states will be undefined.   
+
+The definition of macrostates that are defined by specific choices of the microstates is required in many areas of computational chemistry and biophysics, for example, when specifying the range of backbone angles to measure the relative populations of $\alpha$-helical and $\beta$-strand conformations of peptides, or even whether a protein is folded or not.  What these microstates have in common is that they are different functionally. Only certain configurations have biological or experimental effects, and thus when we analyze any sort of simulation, we should try to figure out what simulation variables correspond to the experimentally configurations that have the measured effect. 
+
+This interpretation of experimental reporters of binding is a complex issue in itself.  For example, an experimental method that identifies any energetic interaction between a protein and a ligand (such as isothermal titration calorimetry) will indicate a different bound state than one that only detects a ligand that is positioned in a specific location on the protein (such as changes in polarization upon displacement of a probe ligand). The relationship between the predictions of this theory and experimental reporters (thermochemical, spectroscopic, inhibition kinetics, and others) of complex formation has been discussed~\cite{gilson1997statisticalthermodynamic,mihailescu2004theory,gallicchio2011recent,simonson2016physical,gallicchio2021comppeptsci}. All the different definitions of the bound state yield nearly equivalent values for the free energy when binding is strong and specific, and the definition of the bound complex encompasses the major bound poses while excluding obvious unbound configurations. Weaker, less specific interactions, as discussed in Sec.~\ref{sec:weak-binders} require somewhat more work to define.  In some cases, it is valuable to consider specific definitions of the complex, for example, by restricting the ligand's orientation to pinpoint the relative contributions of different binding poses.
+
+
+
+%MRS: pick up here.
+Eq.~\ref{eq:DG0-binding-constant-def} is the basis of a variety of alchemical computational implementations that have been developed to study molecular binding by alchemical means. Some of the key implementations, specifically double decoupling and alchemical transfer, are discussed in Sec.~\ref{subsec:formulations-abfe-rbfe}. Generally, to formulate the statistical mechanics expression of the binding constant Eq.~\ref{eq:DG0-binding-constant-def} as an ensemble average, we first need to ensure that the configurational integrals in the numerator and denominator are over the same set of degrees of freedom. Note that the intramolecular configurational partition function of the complex, $z_{RL(v)}$, includes six more degrees of freedom---the position and orientation of the ligand relative to the receptor collectively described by the variable $\zeta$---than the product of the intramolecular partition functions, $z_{R(v)} z_{L(v)}$, of the separated receptor and ligand.
+
+To correct this discrepancy, we multiply and divide the right-hand side of Eq.~\ref{eq:DG0-binding-constant-def}  by the quantity
+\begin{equation} \label{eq:Vsite-def}
+    V_{\rm site} \Omega = \int d\zeta I(\zeta) \, ,
+\end{equation}
+which measures the extent of the binding pose macrostate, where $V_{\rm site}$ corresponds to the spatial extent and $\Omega$ the orientational extent. The right-hand side of Eq.~\ref{eq:Vsite-def} combined with the integrals $z_{R(v)}$ and $z_{L(v)}$ yields a partition function similar to Eq.~\ref{eq:intra-zRL-def} but corresponding to a complex in which ligand and receptor are uncoupled~\cite{gallicchio2011recent} as if they were at infinite distance apart. The result is
+\begin{equation}\label{eq:DG0-binding-constant-def-average}
+  K_b = C^\circ V_{\rm site} \frac{\Omega}{8 \pi^2} \langle e^{-\beta \Delta \Psi}  \rangle_0
+\end{equation}
+where, similarly to Eq.~\ref{eq:zratio-solv-average-theory},
+\begin{equation}\label{eq:pert-energy-def}
+  \Delta \Psi(x_R, x_L, \zeta) =  \Psi_v(x_R, x_L, \zeta) - \left[  \Psi_v(x_R) + \Psi(x_L) \right]
+\end{equation}
+is the solvent-averaged binding energy of the complex when receptor and ligands are in intramolecular configurations $x_R$ and $x_L$, the ligand is in position and orientation $\zeta$ relative to the receptor (the uncoupled potential energy does not depend on  the position and orientation of the ligand relative to the receptor), and $\langle \ldots \rangle_0$ represents an ensemble average in the uncoupled ensemble. Finally, note that $\Omega = 8 \pi^2$ when the binding pose indicator function does not depend on the orientation of the ligand, and Eq.~\ref{eq:DG0-binding-constant-def-average} simplifies to
+\begin{equation}\label{eq:DG0-binding-constant-def-average-noOmega}
+K_b = C^\circ V_{\rm site} \langle e^{-\beta \Delta \Psi}  \rangle_0 
+\end{equation}
+which, expressed in free energy units, yields
+\begin{eqnarray}\label{eq:DG0-def-Vsite}
+  \Delta G^\circ_b &=&  - k_B T \ln K_b = - k_B T \ln C^\circ V_{\rm site} - k_B T \ln \langle e^{-\beta \Delta \Psi}  \rangle_0 \nonumber \\
+{\rm \ }  &=& \Delta G^\circ_{b,{\rm ideal}} + \Delta G_{b,{\rm exc.}}
+\end{eqnarray}
+
+The term $\Delta G^\circ_{b,{\rm ideal}} = - k_B T \ln C^\circ V_{\rm site}$ in Eq.~\ref{eq:DG0-def-Vsite} is interpreted as the \emph{ideal} component of the standard binding free energy, the binding free energy that would be observed in the absence of molecular interactions. Conversely, the term $\Delta G_{b,{\rm exc.}} = - k_B T \ln \langle e^{-\beta \Delta \Psi}  \rangle_0 $ is the \emph{excess} component that depends on the specific molecular composition of the system and on the corresponding interactions. The excess component is the target of the alchemical molecular simulations discussed here, in contrast to the ideal term that is generally evaluated analytically~\cite{boresch2003absolute}.
+
+Eq.~\ref{eq:DG0-binding-constant-def-average-noOmega} instructs to collect samples of the solvent-averaged binding energy $\Delta \Psi$ in the ensemble where ligand and receptor are not interacting. This can be done directly for simple solutes when the solvent is modeled implicitly.~\cite{gallicchio2014virtual} However, with explicit solvation, specialized techniques are required. Two of them, double-decoupling and alchemical transfer, are covered in Sec.~\ref{subsec:formulations-abfe-rbfe}.
+
+\subsection{Simulating binding events is computationally expensive}
+
+The appeal of alchemical approaches to study binding can be best appreciated by considering the simple alternative, which is evaluating the binding constant directly from the law of mass action definition
+\begin{equation}\label{eq:law-mass-action}
+ K_b = C^{\circ}\frac{[RL]}{[L][R]},
+\end{equation}
+where $[RL]$, $[L]$, and $[R]$ are the equilibrium concentrations of complex, ligand, and receptor. One could do this by, for example, monitoring the relative population $P(RL)/P(R+L)$ of bound and unbound configurations in molecular dynamics simulations~\cite{jong2011determining,pan2017quantitative}. Once we have defined the bound state by defining our indicator
+function $I$, then at each time point in the simulation, our ligand is
+either in or out, and we can calculate the ratio of concentrations.
+
+While simulating explicit binding events has been used to estimate binding constants~\cite{jong2011determining,pan2017quantitative} or to get insights into the binding pathways and kinetics of receptor-ligand systems~\cite{teo2016adaptive,votapka2017seekr,doerr2014onthefly,plattner2015protein,dixon2018predicting}, the computational cost of these calculations is usually dominated by the rate of dissociation, which can be on the microsecond timescale even for millimolar binders~\cite{pan2017quantitative} and reaches the microsecond to second timescale for a typical drug~\cite{basavapathruni2012conformational,hyre2006cooperative}.
+Depending on system size and simulation settings, common molecular dynamics software packages can reach a few hundreds of ns/day using currently available high-end GPUs~\cite{eastman2017openmm,kutzner2019more}, making these type of calculations unappealing and irrelevant on a pharmaceutical drug discovery timescale.
+
+Equivalently, one could calculate $K_b = \frac{k_{on}}{k_{off}}$. Similarly, because of the long time-scale of transition events and the need to observe many events to extract probabilities, it would be very difficult to estimate solvation free energies and solvent partition coefficients by simulating explicitly the motion of solutes in and out of solutions.
+
+There are also alternatives to alchemical calculations which compute the free energy of binding by building potential of mean force profiles along a reaction coordinate~\cite{woo2005calculation,velez-vega2013overcoming,limongelli2013funnel,heinzelmann2017attachpullrelease}, but these methods require prior knowledge of a high-probability binding pathway, which is not easily available, especially in the prospective scenarios typical of the drug development process.
+
+
+}
+
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 % Choice of simulation protocol and implementation of alchemical transformations   %
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -977,19 +1083,38 @@ If the putative binding sites are not apparent, for instance due to significant 
 \subsection{Alchemical binding free energy formulations}
 \label{subsec:formulations-abfe-rbfe}
 
-\paragraph{How do absolute free energy calculations differ from relative free energy calculations?}
+
+{
+\color{blue}
+
+\subsubsection{Absolute versus relative binding free energies}
+\label{subsubsec:theory-abfe-vs-rbfe}
+
+%MRS: potentially some more information could be added here. 
+The free energy derived above in Eq.~\ref{eq:DG0-binding-constant-def} is termed an ``absolute'' free energy.  It is still a free energy difference, as it is the difference between the ligand being in the same box of solvent as the protein, and the ligand and receptor each being in their own solvent box.
+
+However, often what we really need to know is not the free energy of binding, but how much better one ligand is binding than another ligand.  This is really all we need to know in lead optimization, where we seek to find a new compound somewhat different from a reference compound, but that binds more tightly.  Relative free energy calculations avoid the need to simulate binding and unbinding events by making use of the fact that the free energy is a state function and exploiting the thermodynamic cycle illustrated in Fig.~\ref{fig:fig_binding_thermodynamic_cycle}.  Fig.~\ref{fig:fig_binding_thermodynamic_cycle} tells us that the difference in free energy of binding between toluene (A) and benzyl alcohol (B) can be computed by running two independent calculations estimating the free energy cost of mutating A into B in the binding pocket ($\Delta G_{bound}$) and in solvent ($\Delta G_{unbound}$), saving us the need to simulate the physical binding process of the two compounds.  A significant amount of the remainder of the paper will specifically look at the different choices that need to be made when electing to calculate either absolute or relative free energies of binding.
+
+\begin{figure}
+    \includegraphics[width=0.95\linewidth]{figures/fig2_therm_cyc/Figure.pdf}
+    \caption{{\bf Thermodynamic cycle for computing the relative free energy of binding ($\Delta \Delta G$) between two related small molecules to a supramolecular host or a rigid receptor.}
+    The relative binding free energy difference between two small molecules, $\Delta \Delta G_{\mathrm{bind}, A \rightarrow B} \equiv \Delta G_{\mathrm{bind}, B} - \Delta G_{\mathrm{bind}, A}$---here benzyl alcohol (top) to toluene (bottom)---can be computed as a difference between two alchemical transformations, $\Delta G_\mathrm{bound} - \Delta G_\mathrm{solvated}$, where $\Delta G_\mathrm{bound}$ represents the free energy change of transforming $A \rightarrow B$ in complex, i.e. bound to a host molecule, and $\Delta G_\mathrm{unbound}$ the free energy change of transforming $A \rightarrow B$ in solvent, typically water.}
+    \label{fig:fig_binding_thermodynamic_cycle}
+\end{figure}
+
+%MRS: This is what people say,  but  do we have some good citations here? What other factors are there? This is a huge question that we really should advise people on if we feel it is the case.
+The general consensus is that relative binding free energies are more accurate ways to calculate, most likely because of various types of cancellation of errors. Absolute free energies involve larger perturbations in the system, as one needs to remove and add more atoms from the system. Additionally, if there are errors in the force fields describing the protein and the ligands, any errors in interactions that are conserved between the two ligands will tend to cancel out in the results.
 
 While absolute and relative free energy calculations have subtle differences in their practical applications (e.g., use of restraints, handling of the standard state), the fundamental ideas and concepts of relative free energy approaches remain unaltered in other types of alchemical calculations.
-Absolute binding, hydration, and partition free energies still use thermodynamic cycles that enable computing transfer free energies without actually simulating the physical transfer from one environment to another.
-
-The main difference in these approaches lies instead in the thermodynamic cycle to which this strategy is applied.
+Absolute binding, hydration, and partition free energies still use thermodynamic cycles that enable computing transfer free energies without actually simulating the physical transfer from one environment to another. The main difference in these approaches lies in the thermodynamic cycle to which this strategy is applied.
 For example, a typical thermodynamic cycle for an alchemical absolute binding free energy calculation is represented in Fig.~\ref{fig:fig_absolute_thermodynamic_cycle}.
 In this case, two independent calculations compute the free energy of removing the interactions between the ligand and its environment in solvent or in the binding site respectively through a series of intermediate states in which the energy terms are only partially deactivated.
+}
 
 \subsubsection{Absolute binding free energy (ABFE)}
 \label{sec:theory-abfe}
 
-In the alchemical literature, the term ``absolute binding free energy'' is another name for the standard binding free energy $\Delta G^\circ_b = - k_B T \ln K_b$ between a receptor and its ligand.  Here, we discuss two methods, Double-Decoupling (DDM) and Alchemical Transfer (ATM), used to evaluate it by alchemical computer simulations.  In the following analysis, we use the solvent-averaged solute forms, which is defined more explicitly in the later section of the paper Sec.~\ref{sec:derivations}, digging more deeply into the details of the theory to be formally correct.
+In the alchemical literature, the term ``absolute binding free energy'' is another name for the standard binding free energy $\Delta G^\circ_b = - k_B T \ln K_b$ between a receptor and its ligand.  Here, we discuss two methods, Double-Decoupling (DDM) and Alchemical Transfer (ATM), used to evaluate it by alchemical computer simulations.
 
 \paragraph{Double Decoupling}
 
@@ -1011,7 +1136,7 @@ where we multiplied and divided by the internal configurational partition functi
 \begin{equation}
 z_{L(g)} = \int dx_L e^{-\beta U(x_L)}
 \end{equation}
-We recognize that the second ratio of partition functions in Eq.~\ref{eq:ddm-ratios-1} is the inverse of Eq.~\ref{eq:zratio-solv-average}, hence it is related to the free energy $\Delta G_1$ of decoupling the ligand from the solvent
+We recognize that the second ratio of partition functions in Eq.~\ref{eq:ddm-ratios-1} is the inverse of Eq.~\ref{eq:zratio-solv-average-theory}, hence it is related to the free energy $\Delta G_1$ of decoupling the ligand from the solvent
 \begin{equation}
 \frac{Z_{N_v} z_{L(g)}}{Z_{N_v,L}} = \langle e^{\beta \Delta U}  \rangle_{L(v)} = e^{-\beta \Delta G_1}
 \end{equation}
@@ -2369,182 +2494,6 @@ It is important to carefully examine output data for common problems. Some of th
 \end{itemize}
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-% Theory Deep Dive        %
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-\section{Detailed derivations of statistical mechanical results}
-\label{sec:derivations}
-
-In this section, we present the necessary statistical mechanics theory of dilute solutions to define the quantities we are trying to calculate using alchemical methods in more detail than in Sec.~\ref{sec:theory}. We derive free energy expressions that form the basis of alchemical computational protocols for modeling noncovalent molecular binding, solvation, and solvent partitioning equilibria. The emphasis here is placed on bridging theoretical foundations and intuition. Since chemical equilibria are governed by the chemical potentials of the species involved, we begin by considering a statistical mechanics expression for the chemical potential of a solute in a solvent. We will then combine chemical potentials to develop models for each process.  As discussed in Sec.~\ref{sec:theory}, our derivations are entirely classical, and we will repeat some definitions from Sec.~\ref{sec:theory} to avoid having the reader flip back and forth between sections.
-
-\subsection{The chemical potential}
-\label{sec:chemical_potential-app}
-
-As described before in~\ref{sec:theory}, the chemical potential of a solute $u$ in an ideally diluted solution in a solvent $v$ can be written as~\cite{guggenheim1952mixtures504,gilson1997statisticalthermodynamic,gilson2007calculation}
-\begin{equation}
-  \mu_u = -k_B T \ln \frac{q'_u}{C_u \Lambda_u^3}
-  \label{eq:chemical-potential-definition-app}
-\end{equation}
-where $k_B$ is Boltzmann's constant, $T$ is the absolute temperature, $C_u = N_u/V$ is the number concentration of the solute, $\Lambda_u = h/\sqrt{2 \pi M_u k_B T}$ is the thermal de Broglie wavelength of the solute, where $h$ is Planck's constant and $M_u$ is the solute's total mass. 
-An ideally dilute solution is a potentially non-physically realizable solution in which solute molecules interact only with the solvent, and solute-solute interactions are negligible~\cite{levine2009physicalchemistrybook6ed}.
-
-The quantity $q'_u$ in Eq.~\ref{eq:chemical-potential-definition-app} is the molecular partition function of the solute at rest in the solvent
-\begin{equation}
-  q'_u = \frac{\Lambda_u^3}{\prod_i \lambda_i^3} 8 \pi^2 z_u
-  \label{eq:intra-qpu-def-app}
-\end{equation}
-where $\beta = (k_B T)^{-1}$, $\lambda_i$ is the thermal De Broglie wavelength of the $i$-th atom of the solute (not the alchemical parameter as used elsewhere in this document), and $z_u$ is the intramolecular configurational partition function of the solute.  As described in Sec.~\ref{sec:theory}, masses do not enter the classical statistical mechanical potentials, so the thermal De Broglie wavelength terms coming from the partition functions of the momenta cancel in the resulting expressions below, and we will no longer consider them.
-
-We define this intramolecular partition function more precisely here, as:
-\begin{equation}
-  z_u = \int dx_u e^{-\beta \Psi_v(x_u)}
-  \label{eq:intra-zu-def}
-\end{equation}
-where $x_u$ represents the collection of internal degrees of freedom of the solute (bond lengths, bond angles, and dihedral angles) with the corresponding volume element $dx_u$ assumed to include the appropriate Jacobian factors. The function $\Psi_v(x_u)$ in Eq.~\ref{eq:intra-zu-def} is the solvent-averaged potential of mean force of the solute in conformation $x_u$ in solvent $v$~\cite{rouxandsimonson1999solventmodels} 
-\begin{equation}
-  e^{-\beta \Psi_v(x_u)} = \frac{1}{Z_{N_v}} \int d\vec{r}_v e^{-\beta U(x_u, \vec{r}_v)}
-  \label{eq:solvent-pmf-def}
-\end{equation}
-where $\vec{r}_v$ represents the collection of Cartesian coordinates of the atoms of $N_v$ solvent molecules, $U(x_u, \vec{r}_v)$ is the potential energy of the solvent with one solute molecule in conformation $x_u$ placed in an arbitrary position in a volume $V$. When the potential energy function of the solution is separable into an intramolecular potential energy of the solute $U(x_u)$ and a solute-solvent non-bonded interaction energy, the potential of mean force can be written as the sum $\Psi_v(x_u) = U(x_u) + W_v(x_u)$ where $W_u(x_u)$ is the solvent potential of mean force, the solvation free energy of the solute fixed in configuration $x_u$~\cite{gilson2007calculation}. However, the potential of mean force definition Eq.~\ref{eq:solvent-pmf-def} is valid in general. Finally, $Z_{N_v}$ is the configurational partition function of the pure solvent
-\begin{equation}
-  Z_{N_v} = \int d\vec{r}_v e^{-\beta U(\vec{r}_v)} \, .
-  \label{eq:Z-pure-solvent}
-\end{equation}
-
-Eq.~\ref{eq:chemical-potential-definition-app} is derived by writing the classical canonical configurational partition function $Z(N_u = 1, N_v)$ of one solute molecule in a solvent of $N_v$ molecules in a volume $V$ and multiplying and dividing it by configurational partition function of the pure solvent [Eq.~\ref{eq:Z-pure-solvent}], and then separating out the integration over the external degrees of freedom of the solute (translations and rotations) giving an $8 \pi^2 V$ term to yield $Z(N_u = 1, N_v) = Z_{N_v} 8 \pi^2 V z_u$ where $z_u$ is defined by Eqs.~\ref{eq:intra-zu-def} and (\ref{eq:solvent-pmf-def}). The canonical configurational partition function of $N_u$ independent solute molecules in a solvent is then obtained by considering the product of the solute terms $Z(N_u, N_v) = Z_{N_v} (8 \pi^2 V z_u)^{N_u}/N_u!$,~\cite{guggenheim1952mixtures504,simonson2016physical} where the factorial term accounts for indistinguishability. Finally, the canonical partition function $Q(N_u, N_v)$ of the solution is obtained by including the appropriate terms coming from the momenta and differentiating the resulting Helmholtz free energy $A(N_u, N_v) = -k_B T \ln Q(N_u, Nv)$ with respect to $N_u$ to obtain Eq.~\ref{eq:chemical-potential-definition}.
-
-The form Eq.~\ref{eq:chemical-potential-definition-app} for the solute chemical potential using the potential of mean force description is useful, as we will see, because it separates the solute's translational motion, which leads to the concentration dependence, from the intramolecular contributions. The potential of mean force description does not introduce approximations. With the exception of the use of classical statistical mechanics and the assumption  that solute-solute interactions are negligible, Eq.~\ref{eq:chemical-potential-definition-app} is rigorous. Due to rotation-vibration couplings, the separation of the solute's overall rotational motion leading to the $8 \pi^2$ term in Eq.~\ref{eq:intra-qpu-def} is not exact. While it is not a strict theoretical requirement, the separation of rotational degrees of freedom is adopted here because it is considered an excellent approximation at room temperature and a useful simplification.
-
-We derived Eq.~\ref{eq:chemical-potential-definition-app} using the canonical (constant volume) partition function of the solution. Since the chemical potential can be equivalently obtained from the constant-volume differentiation of the Helmholtz free energy or the constant-pressure differentiation of the Gibbs free energy, Eq.~\ref{eq:chemical-potential-definition-app} is correct. However, the volume dependence of the chemical potential has to be considered when modeling the Gibbs free energy change for constant-pressure processes where the system's volume changes significantly~\cite{gilson1997statisticalthermodynamic}. Terms arising from volume variations at constant pressure are generally considered small for solvation, solvent partitioning, and molecular binding processes at atmospheric pressure and are often ignored in alchemical calculations.  This is because when a single molecule is removed, errors scale with the fractional change in the system size.  When one particle in 1000 disappears, this will be negligible with respect to other sources of error. Hence, we will use Eq.~\ref{eq:chemical-potential-definition} to derive expressions for $\Delta G$'s.
-
-The standard chemical potential of a solute in an ideally dilute solution is obtained from Eq.~\ref{eq:chemical-potential-definition-app} by setting the concentration to the standard concentration $C^\circ$, generally $1$ mol/L equivalent to $1/1661$ particles/\AA$^{3}$, 
-\begin{equation}
-  \mu_u^\circ = -k_B T \ln \frac{q'_u}{C^\circ \Lambda_u^3} \, .
-  \label{eq:chemical-potential-standard-app}
-\end{equation}
-The standard state of a solution is defined as an ideally dilute solution at concentration $C^\circ$.~\cite{levine2009physicalchemistrybook6ed} Hence, Eq.~\ref{eq:chemical-potential-standard-app} is formally correct for real solutions.
-
-Next, we outline the application of the chemical potential statistical mechanics formalism to model key biophysical processes: solvation, solvent partitioning, and noncovalent molecular binding. In general, translating statistical-mechanics identities into computable quantities via molecular simulations involves expressing ratios of partition functions in terms of ensemble averages. In the derivations below, we make the choice of using the Zwanzig relationship~\ref{eq:zwanzig}, resulting in the average of the exponential of a perturbation energy function.  However, many other free energy estimators can be used as discussed in Sections \ref{subsec:formulations-abfe-rbfe}, \ref{subsec:numerical-implementations},  and \ref{subsec:estimators}. As in the previous subsection, we use the solvent potential of mean force to simplify the notation when possible. The solvent degrees of freedom can be restored in the resulting expressions using Eq.~\ref{eq:solvent-pmf-def}. 
-
-\subsection{Solvation free energy}\label{sec:derivation-solvation}
-
-The standard molar Gibbs free energy of the solvation of a gas species $A$ in a solvent $v$
-\begin{equation}
-A(\mathrm{g})  \leftrightharpoons A(v)
-\end{equation}
-is
-\begin{equation}
-  \Delta G^\circ_{\mathrm{slv}} = \mu^\circ_{A(v)}  - \mu^\circ_{A(g)} = -k_B T \ln \frac{P^\circ}{C^\circ k_B T} - k_B T \ln \frac{z_{A(v)}}{z_{A(\mathrm{g})}}
-  \label{eq:DG0-solvation-def-app}
-\end{equation}
-where we use Eq.~\ref{eq:chemical-potential-standard-app} for the solution, Eq.~\ref{eq:chemical-potential-definition-app} for the gas (assumed ideal) at the standard gas concentration $C = P^\circ/k_B T$ where $P^\circ = 1$ bar is the standard pressure, and Eq.~\ref{eq:intra-qpu-def} noting that all momentum terms cancel. The first term in Eq.~\ref{eq:DG0-solvation-def} is an ideal term $\Delta G^\circ_{\mathrm{slv,ideal}}$ that accounts for the difference of standard states for solution and gases. The second term is the excess solvation free energy $\Delta G_{\mathrm{slv, exc.}}$ that can be evaluated by numerical alchemical calculations as described in this document. Hence Eq.~\ref{eq:chemical-potential-standard-app} can be used to compare calculated and experimental standard free energies of solvation~\cite{thompson2004new}.
-
-The next step is to express the ratio of intramolecular configurational partition functions in Eq.~\ref{eq:DG-solvation-excess-app} in an ensemble average form amenable to calculation by computer simulation. First, the potential of mean force in $z_{A(v)}$ [Eq.~\ref{eq:intra-zu-def}] is replaced with its definition from Eq.~\ref{eq:solvent-pmf-def} to explicitly expose the coordinates of the solvent:
-\begin{equation}
-  \frac{z_{A(v)}}{z_{A(\mathrm{g})}} =
-  \frac{
-    \int dx_A d\vec{r}_v e^{-\beta U(x_A, \vec{r}_v)}
-  }{
-    \int dx_A d\vec{r}_v e^{-\beta [U(\vec{r}_v) + U(x_A)] }
-  }
-\end{equation}
-where the integral $Z_{N_v}$ for the pure solvent from Eq.~\ref{eq:Z-pure-solvent} has been combined in the denominator with the integral $z_{A(\mathrm{g})}$ of the solute in the gas phase to obtain the configurational partition function of an artificial system where the solute is in the solvent but it is decoupled from it (note the absence of coupling terms between the degrees of freedom of the solvent and those of the solute).
-
-Next, we multiply and divide by the integral $\int d\zeta$ of the six external degrees of freedom of the solute (the center of mass position and the orientation angles). These degrees of freedom, together with the internal degrees of freedom $x_A$, allow the recast the integrals in terms of the Cartesian coordinates $\vec{r}_A$ of the $n_A$ solute's atoms which are typically used in computer simulations, without restraining the position and orientation of the solute. Finally, we multiply and divide the integrand in the numerator by the integrand in the denominator to obtain
-\begin{equation}
-  \frac{z_{A(v)}}{z_{A(\mathrm{g})}} =
-  \frac{
-    \int d\vec{r}_A  d\vec{r}_v  e^{-\beta \{ U(\vec{r}_A, \vec{r}_v) -  [ U(\vec{r}_v) + U(\vec{r}_A) ] \}} e^{-\beta [U(\vec{r}_v) + U(  \vec{r}_A  )] } 
-  }{
-    \int d\vec{r}_A d\vec{r}_v e^{-\beta [U(\vec{r}_v) + U( \vec{r}_A  )] } 
-  } = \langle e^{-\beta \Delta U} \rangle_0
-  \label{eq:zratio-solv-average}
-\end{equation}
-where $\langle \ldots \rangle_0$ is an average in the decoupled ensemble and $\Delta U =  U(\vec{r}_A , \vec{r}_v) -  [ U(\vec{r}_v) + U(\vec{r}_A ) ]$ the change in the system's potential energy for coupling the solute to the solvent. Equivalently, we can consider the reciprocal of Eq.~\ref{eq:zratio-solv-average} and express it in terms of an ensemble average $\langle \ldots \rangle_1$ in the coupled ensemble:
-\begin{equation}
-  \frac{z_{A(v)}}{z_{A(\mathrm{g})}} = \frac{1}{\langle e^{\beta \Delta U} \rangle_1}
-\end{equation}
-where $-\Delta U = [ U(\vec{r}_v) + U(\vec{r}_A ) ] - U(\vec{r}_A , \vec{r}_v)$ is a decoupling energy.
-
-Combining Eqs.~\ref{eq:DG-solvation-excess} and (\ref{eq:zratio-solv-average}) yields~\cite{widom1982potential} 
-\begin{equation}
-  \Delta G_{\mathrm{slv, exc.}} = - k_B T \ln \langle e^{-\beta \Delta U} \rangle_0 = k_B T \ln \langle e^{\beta \Delta U} \rangle_1
-  \label{eq:zratio-solv-dgexc}
-\end{equation}
-As discussed earlier, alchemical solvation free energy calculations implement Eq.~\ref{eq:zratio-solv-dgexc}, by means of \emph{coupling} or \emph{decoupling} computational protocols and alchemical intermediate states as discussed in section \ref{subsec:numerical-implementations}.
-
-\subsection{Free energy of solvent partitioning}\label{sec:derivations-partitioning}
-
-The standard molar Gibbs free energy of transfer of a solute species $A$ from a  solvent $s$ to a solvent $v$
-\begin{equation}
-A(s)  \leftrightharpoons A(v)
-\end{equation}
-is
-\begin{equation}
-  \Delta G^\circ_{\mathrm{part}} = -k_B T \ln P_{sv} = \mu^\circ_{A(v)}  - \mu^\circ_{A(s)} = -k_B T \ln \frac{z_{A(v)}}{z_{A(s)}}
-  \label{eq:DG0-partitioning-def-app}
-\end{equation}
-where $P_{sv} = C_{A(v)}/C_{A(s)}$ is the partition coefficient of $A$ for the two solvents~\cite{rustenburg2016measuring}. Eq.~\ref{eq:DG0-partitioning-def-app} 
-immediately identifies the partition coefficient with the ratio of intramolecular configurational partition functions of solute $A$ in the two solvents:
-\begin{equation}
-  P_{sv} = \frac{z_{A(v)}}{z_{A(s)}} \, .
-  \label{eq:partition-coefficient-app}
-\end{equation}
-This relation connects calculated ratios of partition functions to experimental partition coefficients. Similarly to Eq.~\ref{eq:DG-solvation-excess}, Eq.~\ref{eq:partition-coefficient-app} corresponds to the process of transferring the solute from a fixed position and orientation in one solvent to a fixed position and orientation in the other.
-
-\subsection{Non-covalent molecular binding}
-\label{sec:non-covalent-molecular-binding-app}
-
-The standard Gibbs free energy of binding between a receptor $R$ and a ligand $L$ to form a complex $RL$ in a solvent $v$
-\begin{equation}
-  R(v) + L(v)  \leftrightharpoons RL(v)
-  \label{eq:binding-reaction-app}
-\end{equation}
-is
-\begin{equation}
-  \Delta G^\circ_{b} = \mu^\circ_{RL(v)}  - \mu^\circ_{R(v)} - \mu^\circ_{L(v)} = -k_B T \ln K_b 
-  \label{eq:DG0-binding-def}
-\end{equation}
-where~\cite{gilson1997statisticalthermodynamic,gilson2007calculation}
-\begin{equation}
-  K_b = \frac{C^\circ}{8 \pi^2} \frac{z_{RL(v)}}{z_{R(v)} z_{L(v)}}
-  \label{eq:DG0-binding-constant-def-app}
-\end{equation}
-is the statistical mechanics expression for the binding constant. Eq.~\ref{eq:DG0-binding-constant-def} follows from the application of  Eq.~\ref{eq:chemical-potential-standard-app} for each of the three species and noting that the contributions of the momenta cancel. As discussed below, various alchemical protocols exist to evaluate the ratios of partition functions in Eq.~\ref{eq:DG0-binding-constant-def}, thereby connecting the theory to observed binding affinities.
-
-Eq.~\ref{eq:intra-zu-def} describes the intramolecular configurational partition functions $z_{R(v)}$ and $z_{L(v)}$ for the receptor $R$ and ligand $L$. The intramolecular configurational partition function $z_{RL(v)}$ of the complex is similar, but the integration is limited to a chosen range of configurations in which receptor and ligand are considered ``bound''. To this end, Gilson et al.~\cite{gilson1997statisticalthermodynamic}. introduced an indicator function $I(\zeta)$ equal to one when the six degrees of freedom of the complex that defines the position and orientation of the ligand relative to the receptor, collectively denoted as $\zeta$, are within the specified range of the bound state and equal to zero otherwise:
-\begin{equation}
-  z_{RL(v)} = \int dx_R dx_L d\zeta I(\zeta) e^{-\beta \Psi_v(x_R, x_L, \zeta)} \, .
-  \label{eq:intra-zRL-def}
-\end{equation}
-$I(\zeta)$ may sometimes even still be a simplification if internal degrees of the ligand or protein (as may be the case with flexible ligands or binding sites), but we will omit the extension of the theory for now.
-
-As described in Sec.~\ref{sec:theory}, this definition of the bound macrostate of the complex is an essential input of the theory.  Eq.~\ref{eq:DG0-binding-constant-def-app} is the basis of a variety of alchemical computational implementations that have been developed to study molecular binding by alchemical means. Some of these are discussed in Section \ref{subsec:formulations-abfe-rbfe}. Generally, to formulate the statistical mechanics expression of the binding constant Eq.~\ref{eq:DG0-binding-constant-def-app} as an ensemble average, we first need to ensure that the configurational integrals in the numerator and denominator are over the same set of degrees of freedom. Note that the intramolecular configurational partition function of the complex, $z_{RL(v)}$, includes six more degrees of freedom---the position and orientation of the ligand relative to the receptor collectively described by the variable $\zeta$---than the product of the intramolecular partition functions, $z_{R(v)} z_{L(v)}$, of the separated receptor and ligand. To correct this discrepancy, we multiply and divide the right-hand side of Eq.~\ref{eq:DG0-binding-constant-def}  by the quantity
-\begin{equation} \label{eq:Vsite-def}
-    V_{\rm site} \Omega = \int d\zeta I(\zeta) \, ,
-\end{equation}
-which measures the extent of the binding pose macrostate, where $V_{\rm site}$ corresponds to the spatial extent and $\Omega$ the orientational extent. The right-hand side of Eq.~\ref{eq:Vsite-def} combined with the integrals $z_{R(v)}$ and $z_{L(v)}$ yields a partition function similar to Eq.~\ref{eq:intra-zRL-def} but corresponding to a complex in which ligand and receptor are uncoupled~\cite{gallicchio2011recent} as if they were at infinite distance apart. The result is
-\begin{equation}\label{eq:DG0-binding-constant-def-average}
-  K_b = C^\circ V_{\rm site} \frac{\Omega}{8 \pi^2} \langle e^{-\beta \Delta \Psi}  \rangle_0
-\end{equation}
-where, similarly to Eq.~\ref{eq:zratio-solv-average},
-\begin{equation}\label{eq:pert-energy-def}
-  \Delta \Psi(x_R, x_L, \zeta) =  \Psi_v(x_R, x_L, \zeta) - \left[  \Psi_v(x_R) + \Psi(x_L) \right]
-\end{equation}
-is the solvent-averaged binding energy of the complex when receptor and ligands are in intramolecular configurations $x_R$ and $x_L$, the ligand is in position and orientation $\zeta$ relative to the receptor (the uncoupled potential energy does not depend on  the position and orientation of the ligand relative to the receptor), and $\langle \ldots \rangle_0$ represents an ensemble average in the uncoupled ensemble. Finally, note that $\Omega = 8 \pi^2$ when the binding pose indicator function does not depend on the orientation of the ligand, and Eq.~\ref{eq:DG0-binding-constant-def-average} simplifies to
-\begin{equation}\label{eq:DG0-binding-constant-def-average-noOmega}
-K_b = C^\circ V_{\rm site} \langle e^{-\beta \Delta \Psi}  \rangle_0 
-\end{equation}
-which, expressed in free energy units, yields
-\begin{eqnarray}\label{eq:DG0-def-Vsite}
-  \Delta G^\circ_b &=&  - k_B T \ln K_b = - k_B T \ln C^\circ V_{\rm site} - k_B T \ln \langle e^{-\beta \Delta \Psi}  \rangle_0 \nonumber \\
-{\rm \ }  &=& \Delta G^\circ_{b,{\rm ideal}} + \Delta G_{b,{\rm exc.}}
-\end{eqnarray}
-
-The term $\Delta G^\circ_{b,{\rm ideal}} = - k_B T \ln C^\circ V_{\rm site}$ in Eq.~\ref{eq:DG0-def-Vsite} is interpreted as the \emph{ideal} component of the standard binding free energy, the binding free energy that would be observed in the absence of molecular interactions. Conversely, the term $\Delta G_{b,{\rm exc.}} = - k_B T \ln \langle e^{-\beta \Delta \Psi}  \rangle_0 $ is the \emph{excess} component that depends on the specific molecular composition of the system and on the corresponding interactions. The excess component is the target of the alchemical molecular simulations discussed here, in contrast to the ideal term that is generally evaluated analytically~\cite{boresch2003absolute}.
-
-Eq.~\ref{eq:DG0-binding-constant-def-average-noOmega} instructs to collect samples of the solvent-averaged binding energy $\Delta \Psi$ in the ensemble where ligand and receptor are not interacting. This can be done directly for simple solutes when the solvent is modeled implicitly.~\cite{gallicchio2014virtual} However, with explicit solvation, specialized techniques are required. Two of them, double-decoupling and alchemical transfer, are covered in Sec.~\ref{subsec:formulations-abfe-rbfe}.
-
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 % Unsettled practices        %
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 \section{Unsettled Practices and Current Limitations}
@@ -2763,7 +2712,7 @@ We hope that the best practice guide provides a set of tools that allow a better
 \textbf{FC}: Coordinated the v2.0 updates to the article (TODO: be more specific?/ mention ABFE updates?). \\
 \textbf{PVC} Contributed updates to the discussion of uncertainty quantification.\\
 \textbf{JWE} Contributed to ``Conserved binding site waters can play an important role in binding free energies'' and ``Handling poorly sampled water networks'' in Sec.~\ref{subsec:binding}.\\
-\textbf{EG} Wrote the updated Sec.~\ref{sec:derivations} and Sec.~\ref{sec:multiple-chemical-states},  updated Sec.~\ref{sec:standardstate-restraints}, and contributed to the discussion and review of many sections.\\
+\textbf{EG} Wrote the updated Theory sections Sec.~\ref{sec:theory-intro}, Sec.~\ref{sec:theory} and Sec.~\ref{sec:multiple-chemical-states},  updated Sec.~\ref{sec:standardstate-restraints}, and contributed to the discussion and review of many sections.\\
 \textbf{VG} Updated the discussion of non-equilibrium switching throughout the article, and reviewed Sec.~\ref{subsec:net charge}.\\
 \textbf{DFH} Contributed to Sec.~\ref{sec:software}, reviewed the discussion of non-equilibrium switching, and helped edit the paper.\\
 \textbf{W-TH}: Wrote Sec.~\ref{sec:configurational_sampling}, updated Sec.~\ref{sec:prerequisites},~\ref{sec:unsettled}, and~\ref{sec:checklist}, and created Fig.~\ref{fig:configurational_sampling}.\\
